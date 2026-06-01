@@ -45,6 +45,31 @@ knitr::opts_chunk$set(
 # shinyApp(ui, server)
 
 ## -----------------------------------------------------------------------------
+# library(shiny)
+# library(bslib)
+# library(querychat)
+# 
+# # Global scope - create QueryChat without data source
+# qc <- QueryChat$new(NULL, "users")
+# 
+# ui <- page_sidebar(
+#   sidebar = qc$sidebar(),
+#   card(dataTableOutput("table"))
+# )
+# 
+# server <- function(input, output, session) {
+#   # Server scope - create connection with session credentials
+#   conn <- get_user_connection(session)
+#   qc_vals <- qc$server(data_source = conn)
+# 
+#   output$table <- renderDataTable({
+#     qc_vals$df()
+#   })
+# }
+# 
+# shinyApp(ui, server)
+
+## -----------------------------------------------------------------------------
 # qc_vals <- qc$server()
 # 
 # output$table <- renderDataTable({

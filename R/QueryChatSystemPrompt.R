@@ -62,10 +62,14 @@ QueryChatSystemPrompt <- R6::R6Class(
         self$extra_instructions <- read_text(extra_instructions)
       }
 
-      # Store schema and other fields
-      self$schema <- data_source$get_schema(
-        categorical_threshold = categorical_threshold
-      )
+      # Only compute schema if the template references it
+      if (grepl("\\{\\{[{#^/]?\\s*schema\\b", self$template)) {
+        self$schema <- data_source$get_schema(
+          categorical_threshold = categorical_threshold
+        )
+      } else {
+        self$schema <- ""
+      }
       self$categorical_threshold <- categorical_threshold
       self$data_source <- data_source
     },
@@ -79,20 +83,42 @@ QueryChatSystemPrompt <- R6::R6Class(
     #' @return A character string containing the rendered system prompt.
     render = function(tools) {
       # Build context for whisker rendering
-      is_duck_db <- tolower(self$data_source$get_db_type()) == "duckdb"
+      db_type <- self$data_source$get_db_type()
+      is_duck_db <- tolower(db_type) == "duckdb"
+
+      # Get semantic views description (available with DBISource for Snowflake)
+      semantic_views <- ""
+      if (inherits(self$data_source, "DBISource")) {
+        semantic_views <- self$data_source$get_semantic_views_description()
+      }
 
       context <- list(
-        db_type = self$data_source$get_db_type(),
+        db_type = db_type,
         is_duck_db = is_duck_db,
+        semantic_views = semantic_views,
         schema = self$schema,
         data_description = self$data_description,
         extra_instructions = self$extra_instructions,
         has_tool_update = if ("update" %in% tools) "true",
         has_tool_query = if ("query" %in% tools) "true",
+        has_tool_visualize = if ("visualize" %in% tools) "true",
         include_query_guidelines = if (length(tools) > 0) "true"
       )
 
-      whisker::whisker.render(self$template, context)
+      partials <- list()
+      syntax_path <- system.file(
+        "prompts",
+        "ggsql-syntax.md",
+        package = "querychat"
+      )
+      if (nzchar(syntax_path)) {
+        partials[["ggsql-syntax"]] <- paste(
+          readLines(syntax_path),
+          collapse = "\n"
+        )
+      }
+
+      whisker::whisker.render(self$template, context, partials = partials)
     }
   )
 )

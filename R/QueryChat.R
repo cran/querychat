@@ -91,9 +91,103 @@ QueryChat <- R6::R6Class(
   private = list(
     server_values = NULL,
     .data_source = NULL,
-    .client = NULL,
+    .table_name = NULL,
+    .client_spec = NULL,
     .client_console = NULL,
-    .system_prompt = NULL
+    .system_prompt = NULL,
+    # Store init parameters for deferred system prompt building
+    .prompt_template = NULL,
+    .data_description = NULL,
+    .extra_instructions = NULL,
+    .categorical_threshold = NULL,
+
+    require_data_source = function(method_name) {
+      if (is.null(private$.data_source)) {
+        cli::cli_abort(
+          "{.arg data_source} must be set before calling {.fn ${method_name}}.
+           Either pass {.arg data_source} to {.fn $new}, set the
+           {.field $data_source} property, or pass {.arg data_source} to {.fn $server}."
+        )
+      }
+    },
+
+    build_system_prompt = function() {
+      if (is.null(private$.data_source)) {
+        cli::cli_abort("Cannot build system prompt without data_source")
+      }
+
+      prompt_template <- private$.prompt_template
+      if (is.null(prompt_template)) {
+        prompt_template <- system.file(
+          "prompts",
+          "prompt.md",
+          package = "querychat"
+        )
+      }
+
+      private$.system_prompt <- QueryChatSystemPrompt$new(
+        prompt_template = prompt_template,
+        data_source = private$.data_source,
+        data_description = private$.data_description,
+        extra_instructions = private$.extra_instructions,
+        categorical_threshold = private$.categorical_threshold
+      )
+    },
+
+    create_session_client = function(
+      client_spec = NULL,
+      tools = NA,
+      session = NULL,
+      update_dashboard = function(query, title) {},
+      reset_dashboard = function() {},
+      visualize = function(data) {}
+    ) {
+      spec <- client_spec %||% private$.client_spec
+      chat <- as_querychat_client(spec)
+      chat <- chat$clone()
+      chat$set_turns(list())
+
+      if (is_na(tools)) {
+        tools <- self$tools
+      }
+
+      chat$set_system_prompt(private$.system_prompt$render(tools = tools))
+
+      if (is.null(tools)) {
+        return(chat)
+      }
+
+      if ("update" %in% tools) {
+        chat$register_tool(
+          tool_update_dashboard(
+            private$.data_source,
+            update_fn = update_dashboard
+          )
+        )
+        chat$register_tool(tool_reset_dashboard(reset_dashboard))
+      }
+
+      if ("query" %in% tools) {
+        chat$register_tool(tool_query(private$.data_source))
+      }
+
+      if ("visualize" %in% tools) {
+        rlang::check_installed(
+          "ggsql",
+          reason = "for visualization support."
+        )
+        chat$register_tool(
+          tool_visualize_dashboard(
+            private$.data_source,
+            session = session,
+            update_fn = visualize,
+            has_tool_query = "query" %in% tools
+          )
+        )
+      }
+
+      chat
+    }
   ),
   public = list(
     #' @field greeting The greeting message displayed to users.
@@ -101,18 +195,20 @@ QueryChat <- R6::R6Class(
     #' @field id ID for the QueryChat instance.
     id = NULL,
     #' @field tools The allowed tools for the chat client.
-    tools = c("update", "query"),
+    tools = c("filter", "query"),
 
     #' @description
     #' Create a new QueryChat object.
     #'
-    #' @param data_source Either a data.frame or a database connection (e.g., DBI
-    #'   connection).
+    #' @param data_source Either a data.frame, a database connection (e.g., DBI
+    #'   connection), or `NULL` to defer setting the data source until later.
+    #'   When `NULL`, the data source must be set via the `$data_source` property
+    #'   or passed to `$server()` before calling methods that require data access.
     #' @param table_name A string specifying the table name to use in SQL
     #'   queries. If `data_source` is a data.frame, this is the name to refer to
     #'   it by in queries (typically the variable name). If not provided, will
     #'   be inferred from the variable name for data.frame inputs. For database
-    #'   connections, this parameter is required.
+    #'   connections or `NULL` data sources, this parameter is required.
     #' @param ... Additional arguments (currently unused).
     #' @param id Optional module ID for the QueryChat instance. If not provided,
     #'   will be auto-generated from `table_name`. The ID is used to namespace
@@ -129,11 +225,12 @@ QueryChat <- R6::R6Class(
     #'     `QUERYCHAT_CLIENT` environment variable, or defaults to
     #'     [ellmer::chat_openai()]
     #' @param tools Which querychat tools to include in the chat client, by
-    #'   default. `"update"` includes the tools for updating and resetting the
+    #'   default. `"filter"` includes the tools for filtering and resetting the
     #'   dashboard and `"query"` includes the tool for executing SQL queries.
-    #'   Use `tools = "update"` when you only want the dashboard updating tools,
+    #'   Use `tools = "filter"` when you only want the dashboard filtering tools,
     #'   or when you want to disable the querying tool entirely to prevent the
-    #'   LLM from seeing any of the data in your dataset.
+    #'   LLM from seeing any of the data in your dataset. The legacy name
+    #'   `"update"` is still accepted as an alias for `"filter"`.
     #' @param data_description Optional description of the data in plain text or
     #'   Markdown. Can be a string or a file path. This provides context to the
     #'   LLM about what the data represents.
@@ -158,7 +255,7 @@ QueryChat <- R6::R6Class(
       id = NULL,
       greeting = NULL,
       client = NULL,
-      tools = c("update", "query"),
+      tools = c("filter", "query"),
       data_description = NULL,
       categorical_threshold = 20,
       extra_instructions = NULL,
@@ -170,20 +267,38 @@ QueryChat <- R6::R6Class(
       # Validate arguments
       check_string(id, allow_null = TRUE)
       check_string(greeting, allow_null = TRUE)
-      arg_match(tools)
+      arg_match(
+        tools,
+        values = c("filter", "update", "query", "visualize"),
+        multiple = TRUE
+      )
+      tools <- normalize_tools(tools)
       check_string(data_description, allow_null = TRUE)
       check_number_whole(categorical_threshold, min = 1)
       check_string(extra_instructions, allow_null = TRUE)
       check_string(prompt_template, allow_null = TRUE)
       check_bool(cleanup, allow_na = TRUE)
 
+      # Handle table_name inference for non-NULL data sources
       if (is_missing(table_name)) {
+        if (is.null(data_source)) {
+          cli::cli_abort(
+            "{.arg table_name} is required when {.arg data_source} is {.val NULL}."
+          )
+        }
         if (is.data.frame(data_source) || inherits(data_source, "tbl_sql")) {
           table_name <- deparse1(substitute(data_source))
         }
       }
 
-      private$.data_source <- normalize_data_source(data_source, table_name)
+      # Store table_name for later normalization (needed for deferred pattern)
+      private$.table_name <- table_name
+
+      # Store init parameters for deferred system prompt building
+      private$.prompt_template <- prompt_template
+      private$.data_description <- data_description
+      private$.extra_instructions <- extra_instructions
+      private$.categorical_threshold <- categorical_threshold
 
       self$id <- id %||% sprintf("querychat_%s", table_name)
       self$tools <- tools
@@ -193,27 +308,13 @@ QueryChat <- R6::R6Class(
       }
       self$greeting <- greeting
 
-      # Create system prompt manager
-      if (is.null(prompt_template)) {
-        prompt_template <- system.file(
-          "prompts",
-          "prompt.md",
-          package = "querychat"
-        )
+      # Initialize data source (may be NULL for deferred pattern)
+      if (!is.null(data_source)) {
+        private$.data_source <- normalize_data_source(data_source, table_name)
+        private$build_system_prompt()
       }
 
-      private$.system_prompt <- QueryChatSystemPrompt$new(
-        prompt_template = prompt_template,
-        data_source = private$.data_source,
-        data_description = data_description,
-        extra_instructions = extra_instructions,
-        categorical_threshold = categorical_threshold
-      )
-
-      # Fork and empty chat now so the per-session forks are fast
-      client <- as_querychat_client(client)
-      private$.client <- client$clone()
-      private$.client$set_turns(list())
+      private$.client_spec <- client
 
       # By default, only close automatically if a Shiny session is active
       if (is.na(cleanup)) {
@@ -233,51 +334,45 @@ QueryChat <- R6::R6Class(
     #' data source.
     #'
     #' @param tools Which querychat tools to include in the chat client.
-    #'   `"update"` includes the tools for updating and resetting the dashboard
+    #'   `"filter"` includes the tools for filtering and resetting the dashboard
     #'   and `"query"` includes the tool for executing SQL queries. By default,
     #'   when `tools = NA`, the values provided at initialization are used.
+    #'   The legacy name `"update"` is still accepted as an alias for `"filter"`.
     #' @param update_dashboard Optional function to call with the `query` and
     #'   `title` generated by the LLM for the `update_dashboard` tool.
     #' @param reset_dashboard Optional function to call when the
     #'   `reset_dashboard` tool is called.
+    #' @param visualize Optional function to call with a list containing
+    #'   `ggsql`, `title`, and `widget_id` when a visualization succeeds.
+    #' @param session A Shiny session object. Required when `"visualize"` is
+    #'   in `tools` and you want interactive chart rendering. When `NULL`
+    #'   (the default), visualizations still execute but are not rendered
+    #'   as Shiny outputs.
     client = function(
       tools = NA,
       update_dashboard = function(query, title) {},
-      reset_dashboard = function() {}
+      reset_dashboard = function() {},
+      visualize = function(data) {},
+      session = NULL
     ) {
-      if (is_na(tools)) {
-        tools <- self$tools
-      }
-      if (!is.null(tools)) {
+      private$require_data_source("$client")
+
+      if (!is_na(tools) && !is.null(tools)) {
         tools <- arg_match(
           tools,
-          values = c("update", "query"),
+          values = c("filter", "update", "query", "visualize"),
           multiple = TRUE
         )
+        tools <- normalize_tools(tools)
       }
 
-      chat <- private$.client$clone()
-      chat$set_system_prompt(private$.system_prompt$render(tools = tools))
-
-      if (is.null(tools)) {
-        return(chat)
-      }
-
-      if ("update" %in% tools) {
-        chat$register_tool(
-          tool_update_dashboard(
-            private$.data_source,
-            update_fn = update_dashboard
-          )
-        )
-        chat$register_tool(tool_reset_dashboard(reset_dashboard))
-      }
-
-      if ("query" %in% tools) {
-        chat$register_tool(tool_query(private$.data_source))
-      }
-
-      chat
+      private$create_session_client(
+        tools = tools,
+        session = session,
+        update_dashboard = update_dashboard,
+        reset_dashboard = reset_dashboard,
+        visualize = visualize
+      )
     },
 
     #' @description
@@ -291,6 +386,7 @@ QueryChat <- R6::R6Class(
     #'   By default, only the `"query"` tool is included, regardless of the
     #'   `tools` set at initialization.
     console = function(new = FALSE, ..., tools = "query") {
+      private$require_data_source("$console")
       check_bool(new)
       if (new || is.null(private$.client_console)) {
         private$.client_console <- self$client(tools = tools, ...)
@@ -354,18 +450,20 @@ QueryChat <- R6::R6Class(
     #'
     #' @return A Shiny app object that can be run with `shiny::runApp()`.
     app_obj = function(..., bookmark_store = "url") {
+      private$require_data_source("$app_obj")
       check_installed("DT")
-      check_installed("bsicons")
       check_dots_empty()
 
       table_name <- private$.data_source$table_name
 
       ui <- function(req) {
         bslib::page_sidebar(
-          title = shiny::HTML(sprintf(
-            "<span>querychat with <code>%s</code></span>",
-            table_name
-          )),
+          title = shiny::HTML(
+            sprintf(
+              "<span>querychat with <code>%s</code></span>",
+              table_name
+            )
+          ),
           class = "bslib-page-dashboard",
           sidebar = self$sidebar(),
           shiny::useBusyIndicators(pulse = TRUE, spinners = FALSE),
@@ -461,12 +559,14 @@ QueryChat <- R6::R6Class(
         })
 
         shiny::observeEvent(input$close_btn, label = "on_close_btn", {
-          shiny::stopApp(list(
-            df = qc_vals$df(),
-            sql = qc_vals$sql(),
-            title = qc_vals$title(),
-            client = qc_vals$client
-          ))
+          shiny::stopApp(
+            list(
+              df = qc_vals$df(),
+              sql = qc_vals$sql(),
+              title = qc_vals$title(),
+              client = qc_vals$client
+            )
+          )
         })
       }
 
@@ -571,6 +671,16 @@ QueryChat <- R6::R6Class(
     #' }
     #' ```
     #'
+    #' @param data_source Optional data source to use. If provided, sets the
+    #'   data_source property before initializing server logic. This is useful
+    #'   for the deferred pattern where data_source is not known at
+    #'   initialization time (e.g., when the data source depends on session-
+    #'   specific authentication).
+    #' @param client Optional chat client override for this session. Can be an
+    #'   [ellmer::Chat] object or a string (e.g., `"openai/gpt-4o"`). If provided,
+    #'   overrides the client set at initialization for this session only —
+    #'   other sessions are unaffected. This is useful when the client must be
+    #'   created within a session scope (e.g., Posit Connect managed credentials).
     #' @param enable_bookmarking Whether to enable bookmarking for the chat
     #'   state. Default is `FALSE`. When enabled, the chat state (including
     #'   current query, title, and chat history) will be saved and restored
@@ -593,6 +703,8 @@ QueryChat <- R6::R6Class(
     #'   - `client`: The session-specific chat client instance
     #'
     server = function(
+      data_source = NULL,
+      client = NULL,
       enable_bookmarking = FALSE,
       ...,
       id = NULL,
@@ -607,11 +719,27 @@ QueryChat <- R6::R6Class(
         )
       }
 
+      if (!is.null(data_source)) {
+        self$data_source <- data_source
+      }
+
+      private$require_data_source("$server")
+
+      resolved_client_spec <- client %||% private$.client_spec
+
+      create_session_client <- function(...) {
+        private$create_session_client(
+          client_spec = resolved_client_spec,
+          ...
+        )
+      }
+
       mod_server(
         id %||% self$id,
         data_source = private$.data_source,
         greeting = self$greeting,
-        client = self$client,
+        client = create_session_client,
+        tools = self$tools,
         enable_bookmarking = enable_bookmarking
       )
     },
@@ -641,9 +769,8 @@ QueryChat <- R6::R6Class(
     #'
     #' @return The greeting string in Markdown format.
     generate_greeting = function(echo = c("none", "output")) {
-      chat <- self$client()
-      chat$set_turns(list())
-
+      private$require_data_source("$generate_greeting")
+      chat <- private$create_session_client()
       as.character(chat$chat(GREETING_PROMPT, echo = echo))
     },
 
@@ -668,12 +795,23 @@ QueryChat <- R6::R6Class(
   active = list(
     #' @field system_prompt Get the system prompt.
     system_prompt = function() {
+      private$require_data_source("$system_prompt")
       private$.system_prompt$render(tools = self$tools)
     },
 
-    #' @field data_source Get the current data source.
-    data_source = function() {
-      private$.data_source
+    #' @field data_source Get or set the current data source. When setting,
+    #'   the value is normalized and the system prompt is rebuilt.
+    data_source = function(value) {
+      if (missing(value)) {
+        private$.data_source
+      } else {
+        private$.data_source <- normalize_data_source(
+          value,
+          private$.table_name
+        )
+        private$build_system_prompt()
+        invisible(self)
+      }
     }
   )
 )
@@ -728,11 +866,12 @@ QueryChat <- R6::R6Class(
 #'     `QUERYCHAT_CLIENT` environment variable, or defaults to
 #'     [ellmer::chat_openai()]
 #' @param tools Which querychat tools to include in the chat client, by
-#'   default. `"update"` includes the tools for updating and resetting the
+#'   default. `"filter"` includes the tools for filtering and resetting the
 #'   dashboard and `"query"` includes the tool for executing SQL queries.
-#'   Use `tools = "update"` when you only want the dashboard updating tools,
+#'   Use `tools = "filter"` when you only want the dashboard filtering tools,
 #'   or when you want to disable the querying tool entirely to prevent the
-#'   LLM from seeing any of the data in your dataset.
+#'   LLM from seeing any of the data in your dataset. The legacy name
+#'   `"update"` is still accepted as an alias for `"filter"`.
 #' @param data_description Optional description of the data in plain text or
 #'   Markdown. Can be a string or a file path. This provides context to the
 #'   LLM about what the data represents.
@@ -762,7 +901,7 @@ querychat <- function(
   id = NULL,
   greeting = NULL,
   client = NULL,
-  tools = c("update", "query"),
+  tools = c("filter", "query"),
   data_description = NULL,
   categorical_threshold = 20,
   extra_instructions = NULL,
@@ -805,7 +944,7 @@ querychat_app <- function(
   id = NULL,
   greeting = NULL,
   client = NULL,
-  tools = c("update", "query"),
+  tools = c("filter", "query"),
   data_description = NULL,
   categorical_threshold = 20,
   extra_instructions = NULL,
@@ -848,6 +987,14 @@ querychat_app <- function(
   qc$app(bookmark_store = bookmark_store)
 }
 
+normalize_tools <- function(tools) {
+  if (is.null(tools)) {
+    return(NULL)
+  }
+  tools[tools == "filter"] <- "update"
+  unique(tools)
+}
+
 normalize_data_source <- function(data_source, table_name) {
   if (is_data_source(data_source)) {
     return(data_source)
@@ -871,7 +1018,6 @@ normalize_data_source <- function(data_source, table_name) {
     "{.arg data_source} must be a {.cls DataSource}, {.cls data.frame}, or {.cls DBIConnection}, not {.obj_type_friendly {data_source}}."
   )
 }
-
 
 namespaced_id <- function(id, session = shiny::getDefaultReactiveDomain()) {
   if (is.null(session)) {

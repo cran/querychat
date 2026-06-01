@@ -15,3 +15,12 @@ knitr::opts_chunk$set(
 ## -----------------------------------------------------------------------------
 # querychat_app(penguins)
 
+## -----------------------------------------------------------------------------
+# library(palmerpenguins)
+# 
+# qc <- QueryChat$new(
+#   penguins,
+#   tools = c("query", "update", "visualize")
+# )
+# qc$app()
+

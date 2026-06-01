@@ -455,3 +455,137 @@ describe("QueryChatSystemPrompt with full prompt.md template", {
     expect_match(prompt_high, "Categorical values:")
   })
 })
+
+describe("viz prompt conditionals", {
+  skip_if_no_dataframe_engine()
+
+  default_prompt <- function() {
+    system.file("prompts", "prompt.md", package = "querychat")
+  }
+
+  it("includes viz section when visualize tool is active", {
+    ds <- local_data_frame_source(new_test_df())
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = default_prompt(),
+      data_source = ds
+    )
+    rendered <- sp$render(tools = c("query", "visualize"))
+    expect_match(rendered, "querychat_visualize")
+    expect_match(rendered, "ggsql")
+    expect_match(rendered, "VISUALISE")
+  })
+
+  it("excludes viz section without visualize tool", {
+    ds <- local_data_frame_source(new_test_df())
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = default_prompt(),
+      data_source = ds
+    )
+    rendered <- sp$render(tools = c("query"))
+    expect_no_match(rendered, "querychat_visualize")
+  })
+
+  it("shows fallback message without visualize tool", {
+    ds <- local_data_frame_source(new_test_df())
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = default_prompt(),
+      data_source = ds
+    )
+    rendered <- sp$render(tools = c("query"))
+    expect_match(rendered, "visualization is not currently enabled")
+  })
+
+  it("includes ggsql syntax reference as partial", {
+    ds <- local_data_frame_source(new_test_df())
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = default_prompt(),
+      data_source = ds
+    )
+    rendered <- sp$render(tools = c("visualize"))
+    expect_match(rendered, "ggsql-syntax-reference")
+    expect_match(rendered, "FROM sales")
+    expect_match(rendered, "DRAW range")
+    expect_match(rendered, "xend")
+    expect_no_match(rendered, "errorbar", ignore.case = TRUE)
+    expect_no_match(rendered, "DRAW segment MAPPING 0 AS yend", fixed = TRUE)
+    expect_no_match(rendered, "Column casing in VISUALISE", fixed = TRUE)
+    expect_no_match(rendered, "ROOM_TYPE", fixed = TRUE)
+  })
+
+  it("includes collapsed guidance when both query and visualize active", {
+    ds <- local_data_frame_source(new_test_df())
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = default_prompt(),
+      data_source = ds
+    )
+    rendered <- sp$render(tools = c("query", "visualize"))
+    expect_match(rendered, "Avoid redundant expanded results")
+  })
+
+  it("excludes collapsed guidance with visualize only", {
+    ds <- local_data_frame_source(new_test_df())
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = default_prompt(),
+      data_source = ds
+    )
+    rendered <- sp$render(tools = c("visualize"))
+    expect_no_match(rendered, "Avoid redundant expanded results")
+  })
+})
+
+describe("Schema inference skip", {
+  skip_if_no_dataframe_engine()
+
+  it("skips schema when template doesn't reference {{schema}}", {
+    df <- new_test_df()
+    ds <- DataFrameSource$new(df, "test_table")
+    withr::defer(ds$cleanup())
+
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = "No schema here: {{db_type}}",
+      data_source = ds
+    )
+
+    expect_equal(sp$schema, "")
+  })
+
+  it("computes schema when template uses {{schema}}", {
+    df <- new_test_df()
+    ds <- DataFrameSource$new(df, "test_table")
+    withr::defer(ds$cleanup())
+
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = "Schema: {{schema}}",
+      data_source = ds
+    )
+
+    expect_true(nchar(sp$schema) > 0)
+    expect_match(sp$schema, "test_table")
+  })
+
+  it("computes schema for {{{schema}}} triple braces", {
+    df <- new_test_df()
+    ds <- DataFrameSource$new(df, "test_table")
+    withr::defer(ds$cleanup())
+
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = "Schema: {{{schema}}}",
+      data_source = ds
+    )
+
+    expect_true(nchar(sp$schema) > 0)
+  })
+
+  it("computes schema for {{#schema}} conditional sections", {
+    df <- new_test_df()
+    ds <- DataFrameSource$new(df, "test_table")
+    withr::defer(ds$cleanup())
+
+    sp <- QueryChatSystemPrompt$new(
+      prompt_template = "{{#schema}}Has schema{{/schema}}",
+      data_source = ds
+    )
+
+    expect_true(nchar(sp$schema) > 0)
+  })
+})
