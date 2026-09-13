@@ -1,22 +1,35 @@
-test_that("tool_update_dashboard() checks inputs", {
+local_executor <- function(df_source, env = parent.frame()) {
+  executor <- build_query_executor(list(test_table = df_source))
+  withr::defer(executor$cleanup(), envir = env)
+  executor
+}
+
+test_that("tool_update_dashboard() checks update_fn inputs", {
   skip_if_no_dataframe_engine()
 
-  expect_snapshot(error = TRUE, tool_update_dashboard("foo"))
-
   df_source <- local_data_frame_source(new_test_df())
+  executor <- local_executor(df_source)
+
   expect_snapshot(error = TRUE, {
-    tool_update_dashboard(df_source, update_fn = NULL)
-    tool_update_dashboard(df_source, update_fn = function(query) {})
-    tool_update_dashboard(df_source, update_fn = function(title, extra) {})
+    tool_update_dashboard(executor, "test_table", update_fn = NULL)
+    tool_update_dashboard(
+      executor,
+      "test_table",
+      update_fn = function(query) {}
+    )
+    tool_update_dashboard(
+      executor,
+      "test_table",
+      update_fn = function(title, extra) {}
+    )
   })
 })
 
 test_that("tool_reset_dashboard() checks inputs", {
-  expect_snapshot(error = TRUE, tool_reset_dashboard("not_a_function"))
-})
-
-test_that("tool_query() checks inputs", {
-  expect_snapshot(error = TRUE, tool_query("invalid_source"))
+  expect_snapshot(
+    error = TRUE,
+    tool_reset_dashboard("not_a_function", table_names = "t")
+  )
 })
 
 describe("querychat_tool_starts_open()", {
@@ -94,27 +107,50 @@ describe("querychat_tool_result()", {
 
   it("returns successful result for valid query action", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM test_table WHERE id = 1",
       action = "query"
     )
 
     expect_s7_class(result, ellmer::ContentToolResult)
     expect_null(result@error)
-    expect_s3_class(result@value, "data.frame")
-    expect_equal(nrow(result@value), 1)
+
+    # Value is a JSON string that round-trips to the query result
+    expect_type(result@value, "character")
+    value_df <- jsonlite::fromJSON(result@value)
+    expect_s3_class(value_df, "data.frame")
+    expect_equal(nrow(value_df), 1)
+  })
+
+  it("materializes lazy tbl results (e.g. from TblSqlSource)", {
+    tbl_source <- local_tbl_sql_source()
+    executor <- local_executor(tbl_source)
+
+    result <- querychat_tool_result(
+      executor,
+      query = "SELECT * FROM test_table WHERE id = 1",
+      action = "query"
+    )
+
+    expect_s7_class(result, ellmer::ContentToolResult)
+    expect_null(result@error)
+    expect_type(result@value, "character")
+    expect_equal(nrow(jsonlite::fromJSON(result@value)), 1)
   })
 
   it("returns successful result for valid update action", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM test_table WHERE value > 20",
       title = "High values",
-      action = "update"
+      action = "update",
+      table_name = "test_table"
     )
 
     expect_s7_class(result, ellmer::ContentToolResult)
@@ -127,9 +163,10 @@ describe("querychat_tool_result()", {
 
   it("returns successful result for reset action", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = NULL,
       action = "reset"
     )
@@ -141,9 +178,10 @@ describe("querychat_tool_result()", {
 
   it("handles query errors appropriately", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM nonexistent_table",
       action = "query"
     )
@@ -155,11 +193,13 @@ describe("querychat_tool_result()", {
 
   it("handles update errors appropriately", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "INVALID SQL",
-      action = "update"
+      action = "update",
+      table_name = "test_table"
     )
 
     expect_s7_class(result, ellmer::ContentToolResult)
@@ -169,9 +209,10 @@ describe("querychat_tool_result()", {
 
   it("formats query results with details block", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM test_table LIMIT 1",
       action = "query"
     )
@@ -185,12 +226,14 @@ describe("querychat_tool_result()", {
 
   it("formats update results with button HTML", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM test_table",
       title = "Test Filter",
-      action = "update"
+      action = "update",
+      table_name = "test_table"
     )
 
     markdown <- result@extra$display$markdown
@@ -204,9 +247,10 @@ describe("querychat_tool_result()", {
 
   it("formats reset results with button HTML", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = NULL,
       action = "reset"
     )
@@ -218,12 +262,14 @@ describe("querychat_tool_result()", {
 
   it("includes title in extra display metadata for update action", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM test_table",
       title = "Custom Title",
-      action = "update"
+      action = "update",
+      table_name = "test_table"
     )
 
     expect_equal(result@extra$display$title, "Custom Title")
@@ -231,9 +277,10 @@ describe("querychat_tool_result()", {
 
   it("does not include title for query action", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM test_table",
       title = "Should be ignored",
       action = "query"
@@ -244,17 +291,18 @@ describe("querychat_tool_result()", {
 
   it("sets open state based on action and tool details option", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
     withr::local_options(querychat.tool_details = NULL)
 
     query_result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM test_table",
       action = "query"
     )
     expect_false(query_result@extra$display$open)
 
     reset_result <- querychat_tool_result(
-      df_source,
+      executor,
       query = NULL,
       action = "reset"
     )
@@ -263,9 +311,10 @@ describe("querychat_tool_result()", {
 
   it("shows request on error", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "INVALID SQL",
       action = "query"
     )
@@ -275,9 +324,10 @@ describe("querychat_tool_result()", {
 
   it("hides request on success", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     result <- querychat_tool_result(
-      df_source,
+      executor,
       query = "SELECT * FROM test_table",
       action = "query"
     )
@@ -291,7 +341,8 @@ describe("tool_query()", {
 
   it("returns an ellmer tool object", {
     df_source <- local_data_frame_source(new_test_df())
-    tool <- tool_query(df_source)
+    executor <- local_executor(df_source)
+    tool <- tool_query(executor)
 
     expect_s3_class(tool, "ellmer::ToolDef")
     expect_equal(tool@name, "querychat_query")
@@ -299,7 +350,8 @@ describe("tool_query()", {
 
   it("includes database type in description", {
     df_source <- local_data_frame_source(new_test_df())
-    tool <- tool_query(df_source)
+    executor <- local_executor(df_source)
+    tool <- tool_query(executor)
 
     # DataFrameSource uses DuckDB
     expect_match(tool@description, "DuckDB|duckdb", ignore.case = TRUE)
@@ -307,7 +359,8 @@ describe("tool_query()", {
 
   it("creates a working tool function", {
     df_source <- local_data_frame_source(new_test_df())
-    tool <- tool_query(df_source)
+    executor <- local_executor(df_source)
+    tool <- tool_query(executor)
 
     # Execute the tool function
     result <- tool(query = "SELECT * FROM test_table LIMIT 1")
@@ -322,8 +375,13 @@ describe("tool_update_dashboard()", {
 
   it("returns an ellmer tool object", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
-    tool <- tool_update_dashboard(df_source)
+    tool <- tool_update_dashboard(
+      executor,
+      table_names = "test_table",
+      update_fn = function(query, title, table) {}
+    )
 
     expect_s3_class(tool, "ellmer::ToolDef")
     expect_equal(tool@name, "querychat_update_dashboard")
@@ -331,8 +389,13 @@ describe("tool_update_dashboard()", {
 
   it("includes database type in description", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
-    tool <- tool_update_dashboard(df_source)
+    tool <- tool_update_dashboard(
+      executor,
+      table_names = "test_table",
+      update_fn = function(query, title, table) {}
+    )
 
     # DataFrameSource uses DuckDB
     expect_match(tool@description, "DuckDB|duckdb", ignore.case = TRUE)
@@ -340,40 +403,47 @@ describe("tool_update_dashboard()", {
 
   it("creates a working tool function", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     res_update <- NULL
-    tool <- tool_update_dashboard(df_source, function(query, title) {
-      res_update <<- list(query = query, title = title)
-    })
+    tool <- tool_update_dashboard(
+      executor,
+      table_names = "test_table",
+      update_fn = function(query, title, table) {
+        res_update <<- list(query = query, title = title, table = table)
+      }
+    )
 
     res_tool <- tool(
       query = "SELECT * FROM test_table WHERE id > 2",
-      title = "Filtered View"
+      title = "Filtered View",
+      table = "test_table"
     )
 
     expect_s7_class(res_tool, ellmer::ContentToolResult)
     expect_equal(res_update$query, "SELECT * FROM test_table WHERE id > 2")
     expect_equal(res_update$title, "Filtered View")
+    expect_equal(res_update$table, "test_table")
   })
 })
 
 describe("tool_reset_dashboard()", {
-  reset_fn <- function() {
-    "Reset executed"
-  }
-
   it("returns an ellmer tool object", {
-    tool <- tool_reset_dashboard(reset_fn)
+    tool <- tool_reset_dashboard(
+      reset_fn = function(table) {},
+      table_names = c("test_table")
+    )
 
     expect_s3_class(tool, "ellmer::ToolDef")
     expect_equal(tool@name, "querychat_reset_dashboard")
   })
 
   it("uses the provided reset function", {
-    tool <- tool_reset_dashboard(reset_fn)
+    reset_fn <- function(table) paste("Reset executed for", table)
+    tool <- tool_reset_dashboard(reset_fn, table_names = c("test_table"))
 
     expect_s3_class(tool, "ellmer::ToolDef")
-    expect_equal(tool(), "Reset executed")
+    expect_equal(tool("test_table"), "Reset executed for test_table")
   })
 })
 
@@ -382,48 +452,164 @@ describe("tool_update_dashboard_impl()", {
 
   it("returns a function", {
     df_source <- local_data_frame_source(new_test_df())
-    current_query <- shiny::reactiveVal("SELECT * FROM test_table")
-    current_title <- shiny::reactiveVal("All Data")
+    executor <- local_executor(df_source)
 
-    impl_fn <- tool_update_dashboard_impl(df_source)
+    impl_fn <- tool_update_dashboard_impl(
+      executor,
+      table_names = "test_table",
+      update_fn = function(query, title, table) {}
+    )
 
     expect_type(impl_fn, "closure")
   })
 
   it("updates reactive values on successful query", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     res_update <- NULL
-    impl_fn <- tool_update_dashboard_impl(df_source, function(query, title) {
-      res_update <<- list(query = query, title = title)
-    })
+    impl_fn <- tool_update_dashboard_impl(
+      executor,
+      table_names = "test_table",
+      update_fn = function(query, title, table) {
+        res_update <<- list(query = query, title = title, table = table)
+      }
+    )
 
     res_tool <- impl_fn(
       query = "SELECT * FROM test_table WHERE id < 3",
-      title = "First Two"
+      title = "First Two",
+      table = "test_table"
     )
 
     expect_equal(res_update$query, "SELECT * FROM test_table WHERE id < 3")
     expect_equal(res_update$title, "First Two")
+    expect_equal(res_update$table, "test_table")
     expect_null(res_tool@error)
   })
 
   it("does not update reactive values on query error", {
     df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
 
     res_update <- NULL
-    impl_fn <- tool_update_dashboard_impl(df_source, function(query, title) {
-      res_update <<- list(query = query, title = title)
-    })
+    impl_fn <- tool_update_dashboard_impl(
+      executor,
+      table_names = "test_table",
+      update_fn = function(query, title, table) {
+        res_update <<- list(query = query, title = title, table = table)
+      }
+    )
 
     res_tool <- impl_fn(
       query = "INVALID SQL",
-      title = "Should Not Update"
+      title = "Should Not Update",
+      table = "test_table"
     )
 
     # `update_fn` was not called
     expect_null(res_update)
     # because the tool resulted in an error
     expect_s3_class(res_tool@error, class = "error")
+  })
+})
+
+describe("tool_get_schema()", {
+  skip_if_no_dataframe_engine()
+
+  it("returns schema text with a native rich display", {
+    df_source <- local_data_frame_source(new_test_df())
+    executor <- local_executor(df_source)
+    table_spec <- list(
+      columns = list(
+        list(
+          name = "id",
+          description = "Primary key",
+          units = "rows",
+          constraints = c("positive", "required"),
+          range = list(min = 1, max = 5)
+        )
+      )
+    )
+    data_dicts <- list(list(tables = list(test_table = table_spec)))
+    expected <- executor$get_schema_result(
+      "test_table",
+      20,
+      table_spec = table_spec
+    )
+    tool <- tool_get_schema(
+      data_dicts = data_dicts,
+      executor = executor,
+      table_names = "test_table",
+      categorical_threshold = 20
+    )
+
+    result <- tool(table_name = "test_table")
+    display <- result@extra$display
+    html <- as.character(display$html)
+
+    expect_equal(tool@annotations$title, "Fetch schemas")
+    expect_equal(result@value, expected$text)
+    expect_s3_class(display, "shinychat_tool_result_display")
+    expect_equal(display$label, "test_table")
+    expect_equal(display$value_preview, "3 columns")
+    expect_false(display$show_request)
+    expect_false(display$open)
+    expect_match(html, '<div class="table-responsive">', fixed = TRUE)
+    expect_match(
+      html,
+      '<table class="table table-sm table-hover align-middle mb-0">',
+      fixed = TRUE
+    )
+    expect_match(html, '<thead class="table-light">', fixed = TRUE)
+    expected_headers <- c(
+      "Column",
+      "Type",
+      "Range / Values",
+      "Description",
+      "Constraints"
+    )
+    header_positions <- vapply(
+      paste0('<th scope="col">', expected_headers, "</th>"),
+      function(header) regexpr(header, html, fixed = TRUE)[[1]],
+      integer(1)
+    )
+    id_cell_positions <- vapply(
+      c(
+        "<code>id</code>",
+        "<span>INTEGER</span>",
+        "<td>1 to 5</td>",
+        "<td>Primary key</td>",
+        "<td>positive, required</td>"
+      ),
+      function(content) regexpr(content, html, fixed = TRUE)[[1]],
+      integer(1)
+    )
+    expect_true(all(header_positions > 0))
+    expect_true(all(id_cell_positions > 0))
+    expect_true(all(diff(header_positions) > 0))
+    expect_true(all(diff(id_cell_positions) > 0))
+    expect_match(
+      html,
+      '<th scope="row">\\s*<code>id</code>\\s*</th>'
+    )
+    expect_match(html, "INTEGER", fixed = TRUE)
+    expect_match(html, "1 to 5", fixed = TRUE)
+    expect_match(html, "'A', 'B', 'C', 'D', 'E'", fixed = TRUE)
+  })
+
+  it("uses a singular preview for one column", {
+    df_source <- local_data_frame_source(data.frame(id = 1:3))
+    executor <- local_executor(df_source)
+    tool <- tool_get_schema(
+      data_dicts = list(),
+      executor = executor,
+      table_names = "test_table",
+      categorical_threshold = 20
+    )
+
+    result <- tool(table_name = "test_table")
+
+    expect_equal(result@extra$display$value_preview, "1 column")
   })
 })

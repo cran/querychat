@@ -48,6 +48,46 @@ knitr::opts_chunk$set(
 # library(shiny)
 # library(bslib)
 # library(querychat)
+# library(DT)
+# library(palmerpenguins)
+# 
+# qc <- QueryChat$new(penguins)
+# 
+# ui <- qc$page(
+#   "Penguins Explorer",
+#   pages_navbar = list(
+#     shinychat::chat_nav_panel(
+#       "Data",
+#       card(
+#         card_header(textOutput("title")),
+#         dataTableOutput("table"),
+#         fill = TRUE
+#       ),
+#       value = "data",
+#       sidebar = FALSE,
+#       content_width = "100%"
+#     )
+#   )
+# )
+# 
+# server <- function(input, output, session) {
+#   qc_vals <- qc$server()
+# 
+#   output$table <- renderDataTable({
+#     datatable(qc_vals$df(), fillContainer = TRUE)
+#   })
+# 
+#   output$title <- renderText({
+#     qc_vals$title() %||% "Penguins Dataset"
+#   })
+# }
+# 
+# shinyApp(ui, server)
+
+## -----------------------------------------------------------------------------
+# library(shiny)
+# library(bslib)
+# library(querychat)
 # 
 # # Global scope - create QueryChat without data source
 # qc <- QueryChat$new(NULL, "users")
@@ -296,6 +336,52 @@ knitr::opts_chunk$set(
 # }
 # 
 # shinyApp(ui, server)
+
+## -----------------------------------------------------------------------------
+# library(querychat)
+# 
+# qc <- QueryChat$new(orders, "orders")
+# qc$add_table(customers, "customers")
+# qc$add_table(products, "products")
+
+## -----------------------------------------------------------------------------
+# library(DBI)
+# 
+# con <- dbConnect(RSQLite::SQLite(), "store.db")
+# qc <- QueryChat$new()
+# qc$add_tables(con)                            # all tables
+# qc$add_tables(con, c("orders", "customers"))  # specific subset
+
+## -----------------------------------------------------------------------------
+# server <- function(input, output, session) {
+#   qc_vals <- qc$server()
+# 
+#   output$orders_table <- renderDataTable({
+#     qc_vals$table("orders")$df()
+#   })
+# 
+#   output$orders_sql <- renderText({
+#     qc_vals$table("orders")$sql()
+#   })
+# 
+#   output$customers_table <- renderDataTable({
+#     qc_vals$table("customers")$df()
+#   })
+# }
+
+## -----------------------------------------------------------------------------
+# observe({
+#   tbl <- qc_vals$current_table()
+#   req(tbl)
+#   nav_select("table_tabs", selected = tbl)
+# })
+
+## -----------------------------------------------------------------------------
+# qc <- QueryChat$new(
+#   orders, "orders",
+#   data_dict = "data-dict.yaml"
+# )
+# qc$add_table(customers, "customers")
 
 ## -----------------------------------------------------------------------------
 # library(shiny)

@@ -12,6 +12,31 @@ check_data_source <- function(
   }
 }
 
+# History parameter validation -------------------------------------------
+
+#' Check that a value is a valid `history` argument
+#'
+#' Accepts `NULL` (not specified), `TRUE`, `FALSE`, or a
+#' `shinychat::history_options()` object.
+#'
+#' @noRd
+check_history <- function(
+  x,
+  ...,
+  arg = caller_arg(x),
+  call = caller_env()
+) {
+  check_dots_empty()
+  if (
+    is.null(x) || isTRUE(x) || isFALSE(x) || inherits(x, "chat_history_config")
+  ) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    "{.arg {arg}} must be {.code NULL}, {.code TRUE}, {.code FALSE}, or a {.fun shinychat::history_options} object, not {.obj_type_friendly {x}}.",
+    call = call
+  )
+}
 
 # SQL table name validation ----------------------------------------------
 
@@ -64,6 +89,18 @@ is_valid_sql_table_name <- function(x) {
   grepl("^[a-zA-Z][a-zA-Z0-9_]*$", x)
 }
 
+sanitize_table_name <- function(x) {
+  if (is_valid_sql_table_name(x)) {
+    return(x)
+  }
+  out <- gsub("[^a-zA-Z0-9_]", "_", x)
+  if (!grepl("^[a-zA-Z]", out)) {
+    out <- paste0("t_", out)
+  }
+  out <- gsub("_+", "_", out)
+  out <- sub("_+$", "", out)
+  out
+}
 
 # SQL query validation --------------------------------------------------------
 

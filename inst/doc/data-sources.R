@@ -94,3 +94,34 @@ knitr::opts_chunk$set(
 # # Or from CSV
 # duckdb::duckdb_read_csv(con, "my_table", "path/to/your/file.csv")
 
+## -----------------------------------------------------------------------------
+# library(pins)
+# library(querychat)
+# 
+# board <- board_connect()
+# 
+# qc <- querychat(board, "my_pin")
+# qc$app()
+
+## -----------------------------------------------------------------------------
+# ps <- PinSource$new(board, "user.name/my_pin", table_name = "my_data")
+# qc <- querychat(ps)
+
+## -----------------------------------------------------------------------------
+# library(pins)
+# library(dplyr)
+# library(duckdb)
+# library(querychat)
+# 
+# board <- board_connect()
+# paths <- pin_download(board, "my_pin")
+# 
+# con <- dbConnect(duckdb::duckdb())
+# DBI::dbExecute(
+#   con,
+#   sprintf("CREATE VIEW my_pin AS SELECT * FROM read_parquet('%s')", paths[1])
+# )
+# 
+# qc <- querychat(tbl(con, "my_pin"))
+# qc$app()
+

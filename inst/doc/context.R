@@ -10,36 +10,37 @@ knitr::opts_chunk$set(
 # library(palmerpenguins)
 
 ## -----------------------------------------------------------------------------
-# qc <- querychat(penguins)
-# cat(qc$system_prompt)
+# qc <- QueryChat$new(
+#   orders, "orders",
+#   data_dict = "data-dict.yaml"
+# )
+# qc$add_table(customers, "customers")
 
 ## -----------------------------------------------------------------------------
-# qc <- querychat(
+# qc <- QueryChat$new(
 #   penguins,
 #   data_description = "data_description.md"
 # )
-# 
-# cat(qc$system_prompt)
 
 ## -----------------------------------------------------------------------------
-# qc <- querychat(
+# qc <- QueryChat$new(
 #   penguins,
 #   extra_instructions = "instructions.md"
 # )
-# 
-# cat(qc$system_prompt)
 
 ## -----------------------------------------------------------------------------
 # instructions <- "
 # - Use British spelling conventions
-# - Stay on topic and only discuss the data dashboard
+# - Stay on topic and only discuss the data
 # - Refuse to answer unrelated questions
 # "
 # 
-# qc <- querychat(
+# qc <- QueryChat$new(
 #   penguins,
 #   extra_instructions = instructions
 # )
-# 
+
+## -----------------------------------------------------------------------------
+# qc <- QueryChat$new(penguins)
 # cat(qc$system_prompt)
 

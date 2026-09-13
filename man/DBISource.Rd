@@ -23,13 +23,20 @@ db_source$get_db_type()  # Returns "SQLite"
 # Execute a query
 result <- db_source$execute_query("SELECT * FROM mtcars WHERE mpg > 25")
 
-# Note: cleanup() will disconnect the connection
-# If you want to keep the connection open, don't call cleanup()
+# cleanup() is a no-op: you own `con`, so disconnect it yourself
 db_source$cleanup()
+DBI::dbDisconnect(con)
 \dontshow{\}) # examplesIf}
 }
 \section{Super class}{
 \code{\link[querychat:DataSource]{DataSource}} -> \code{DBISource}
+}
+\section{Active bindings}{
+  \if{html}{\out{<div class="r6-active-bindings">}}
+  \describe{
+    \item{\code{conn}}{The DBI connection backing this source (read-only).}
+  }
+  \if{html}{\out{</div>}}
 }
 \section{Methods}{
 \subsection{Public methods}{
@@ -37,6 +44,7 @@ db_source$cleanup()
     \item \href{#method-DBISource-initialize}{\code{DBISource$new()}}
     \item \href{#method-DBISource-get_db_type}{\code{DBISource$get_db_type()}}
     \item \href{#method-DBISource-get_schema}{\code{DBISource$get_schema()}}
+    \item \href{#method-DBISource-get_schema_result}{\code{DBISource$get_schema_result()}}
     \item \href{#method-DBISource-get_semantic_views_description}{\code{DBISource$get_semantic_views_description()}}
     \item \href{#method-DBISource-execute_query}{\code{DBISource$execute_query()}}
     \item \href{#method-DBISource-test_query}{\code{DBISource$test_query()}}
@@ -45,6 +53,11 @@ db_source$cleanup()
     \item \href{#method-DBISource-clone}{\code{DBISource$clone()}}
   }
 }
+\if{html}{\out{<details open><summary>Inherited methods</summary>
+<ul>
+  <li><span class="pkg-link" data-pkg="querychat" data-topic="DataSource" data-id="get_data_description"><a href='../../querychat/html/DataSource.html#method-DataSource-get_data_description'><code>DataSource$get_data_description()</code></a></span></li>
+</ul>
+</details>}}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-DBISource-initialize"></a>}}
 \if{latex}{\out{\hypertarget{method-DBISource-initialize}{}}}
@@ -91,7 +104,7 @@ string or a \code{\link[DBI:Id]{DBI::Id()}} object for tables in catalogs/schema
   Get schema information for the database table
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{DBISource$get_schema(categorical_threshold = 20)}
+    \preformatted{DBISource$get_schema(categorical_threshold = 20, table_spec = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
@@ -104,6 +117,17 @@ column to be considered categorical (default: 20)}
   }
   \subsection{Returns}{
     A string describing the schema
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-DBISource-get_schema_result"></a>}}
+\if{latex}{\out{\hypertarget{method-DBISource-get_schema_result}{}}}
+\subsection{\code{DBISource$get_schema_result()}}{
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{DBISource$get_schema_result(categorical_threshold = 20, table_spec = NULL)}
+    \if{html}{\out{</div>}}
   }
 }
 
@@ -187,14 +211,15 @@ all original table columns (default: \code{FALSE})}
 \if{html}{\out{<a id="method-DBISource-cleanup"></a>}}
 \if{latex}{\out{\hypertarget{method-DBISource-cleanup}{}}}
 \subsection{\code{DBISource$cleanup()}}{
-  Disconnect from the database
+  No-op: the DBI connection is owned by the caller. Disconnect it
+yourself with \code{DBI::dbDisconnect()} when your application shuts down.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{DBISource$cleanup()}
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
-    NULL (invisibly)
+    \code{NULL} (invisibly)
   }
 }
 

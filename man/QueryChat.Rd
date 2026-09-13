@@ -18,7 +18,7 @@ as input and provides methods to:
 \item Initialize server logic that returns session-specific reactive values (via
 \verb{$server()})
 \item Access reactive data, SQL queries, and titles through the returned server
-values
+values (use \code{qc_vals$table("name")} for multi-table access)
 }
 }
 \section{Usage in Shiny Apps}{
@@ -98,7 +98,11 @@ qc <- QueryChat$new(con, "mtcars")
   \describe{
     \item{\code{greeting}}{The greeting message displayed to users.}
 
+    \item{\code{history}}{Conversation history configuration.}
+
     \item{\code{id}}{ID for the QueryChat instance.}
+
+    \item{\code{id_override}}{Whether the ID was explicitly set by the user.}
 
     \item{\code{tools}}{The allowed tools for the chat client.}
   }
@@ -107,10 +111,12 @@ qc <- QueryChat$new(con, "mtcars")
 \section{Active bindings}{
   \if{html}{\out{<div class="r6-active-bindings">}}
   \describe{
+    \item{\code{greeter}}{The QueryChatGreeter controlling greeting generation;
+access its \verb{$tables} and \verb{$prompt}.}
+
     \item{\code{system_prompt}}{Get the system prompt.}
 
-    \item{\code{data_source}}{Get or set the current data source. When setting,
-the value is normalized and the system prompt is rebuilt.}
+    \item{\code{data_source}}{Removed. Use \verb{$add_table()} and \verb{$remove_table()} to manage tables.}
   }
   \if{html}{\out{</div>}}
 }
@@ -118,12 +124,17 @@ the value is normalized and the system prompt is rebuilt.}
 \subsection{Public methods}{
   \itemize{
     \item \href{#method-QueryChat-initialize}{\code{QueryChat$new()}}
+    \item \href{#method-QueryChat-add_table}{\code{QueryChat$add_table()}}
+    \item \href{#method-QueryChat-add_tables}{\code{QueryChat$add_tables()}}
+    \item \href{#method-QueryChat-remove_table}{\code{QueryChat$remove_table()}}
+    \item \href{#method-QueryChat-table_names}{\code{QueryChat$table_names()}}
     \item \href{#method-QueryChat-client}{\code{QueryChat$client()}}
     \item \href{#method-QueryChat-console}{\code{QueryChat$console()}}
     \item \href{#method-QueryChat-app}{\code{QueryChat$app()}}
     \item \href{#method-QueryChat-app_obj}{\code{QueryChat$app_obj()}}
     \item \href{#method-QueryChat-sidebar}{\code{QueryChat$sidebar()}}
     \item \href{#method-QueryChat-ui}{\code{QueryChat$ui()}}
+    \item \href{#method-QueryChat-page}{\code{QueryChat$page()}}
     \item \href{#method-QueryChat-server}{\code{QueryChat$server()}}
     \item \href{#method-QueryChat-generate_greeting}{\code{QueryChat$generate_greeting()}}
     \item \href{#method-QueryChat-cleanup}{\code{QueryChat$cleanup()}}
@@ -143,12 +154,14 @@ the value is normalized and the system prompt is rebuilt.}
   ...,
   id = NULL,
   greeting = NULL,
+  history = NULL,
   client = NULL,
-  tools = c("filter", "query"),
+  tools = c("filter", "query", "visualize"),
   data_description = NULL,
   categorical_threshold = 20,
   extra_instructions = NULL,
   prompt_template = NULL,
+  data_dict = NULL,
   cleanup = NA
 )}
     \if{html}{\out{</div>}}
@@ -158,22 +171,29 @@ the value is normalized and the system prompt is rebuilt.}
     \describe{
       \item{\code{data_source}}{Either a data.frame, a database connection (e.g., DBI
 connection), or \code{NULL} to defer setting the data source until later.
-When \code{NULL}, the data source must be set via the \verb{$data_source} property
-or passed to \verb{$server()} before calling methods that require data access.}
+When \code{NULL}, the data source must be added via \verb{$add_table()} or passed
+to \verb{$server()} before calling methods that require data access.}
       \item{\code{table_name}}{A string specifying the table name to use in SQL
 queries. If \code{data_source} is a data.frame, this is the name to refer to
 it by in queries (typically the variable name). If not provided, will
-be inferred from the variable name for data.frame inputs. For database
-connections or \code{NULL} data sources, this parameter is required.}
+be inferred from the variable name for data.frame inputs. Required for
+database connections. Optional when \code{data_source} is \code{NULL}: if
+omitted, \verb{$id} falls back to a generic default, and a table name must
+be supplied later via \verb{$add_table()} or \verb{$server(data_source =, table_name = )}.}
       \item{\code{...}}{Additional arguments (currently unused).}
       \item{\code{id}}{Optional module ID for the QueryChat instance. If not provided,
-will be auto-generated from \code{table_name}. The ID is used to namespace
-the Shiny module.}
+will be auto-generated from \code{table_name} (or a generic default when
+\code{data_source} is \code{NULL} and \code{table_name} is also omitted). The ID is
+used to namespace the Shiny module.}
       \item{\code{greeting}}{Optional initial message to display to users. Can be a
 character string (in Markdown format) or a file path. If not provided,
 a greeting will be generated at the start of each conversation using
 the LLM, which adds latency and cost. Use \verb{$generate_greeting()} to
 create a greeting to save and reuse.}
+      \item{\code{history}}{Conversation history configuration: \code{NULL} (default;
+resolves to \code{TRUE} when \verb{$server()}/\verb{$app()} is called and nothing else
+was set), \code{TRUE}/\code{FALSE}, or a \code{\link[shinychat:history_options]{shinychat::history_options()}} object.
+Passed straight through to \code{shinychat::chat_server(history = )}.}
       \item{\code{client}}{Optional chat client. Can be:
 \itemize{
 \item An \link[ellmer:Chat]{ellmer::Chat} object
@@ -184,7 +204,10 @@ create a greeting to save and reuse.}
 }}
       \item{\code{tools}}{Which querychat tools to include in the chat client, by
 default. \code{"filter"} includes the tools for filtering and resetting the
-dashboard and \code{"query"} includes the tool for executing SQL queries.
+dashboard, \code{"query"} includes the tool for executing SQL queries, and
+\code{"visualize"} includes the tool for rendering visualizations (requires
+the \pkg{ggsql} package; if it is not installed, the tool is dropped
+with a warning). The default is \code{c("filter", "query", "visualize")}.
 Use \code{tools = "filter"} when you only want the dashboard filtering tools,
 or when you want to disable the querying tool entirely to prevent the
 LLM from seeing any of the data in your dataset. The legacy name
@@ -200,15 +223,134 @@ model in plain text or Markdown. Can be a string or a file path.}
 template file. If not provided, the default querychat template will be
 used. See the package prompts directory for the default template
 format.}
-      \item{\code{cleanup}}{Whether or not to automatically run \verb{$cleanup()} when the
-Shiny session/app stops. By default, cleanup only occurs if \code{QueryChat}
-gets created within a Shiny session. Set to \code{TRUE} to always clean up,
-or \code{FALSE} to never clean up automatically.}
+      \item{\code{data_dict}}{Optional data dictionary. A path to a YAML file, or a
+list of YAML file paths. See \code{\link[=read_data_dict]{read_data_dict()}} for the expected format.}
+      \item{\code{cleanup}}{Whether or not to automatically run \verb{$cleanup()}. By
+default, cleanup only occurs if \code{QueryChat} gets created while a Shiny
+app is running: when created inside a session (e.g., in the server
+function), cleanup runs when that session ends; when created outside
+a session (e.g., at the top level of \code{app.R}), it runs when the app
+stops. Set to \code{TRUE} to always clean up, or \code{FALSE} to never clean up
+automatically.}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
     A new \code{QueryChat} object.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-QueryChat-add_table"></a>}}
+\if{latex}{\out{\hypertarget{method-QueryChat-add_table}{}}}
+\subsection{\code{QueryChat$add_table()}}{
+  Add a table to this QueryChat instance.
+
+Replacing or removing an existing table after a session has started is
+an error; adding a new one warns.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{QueryChat$add_table(
+  data_source,
+  table_name,
+  replace = FALSE,
+  include_in_greeting = FALSE
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{data_source}}{A data frame, database connection, or DataSource object.}
+      \item{\code{table_name}}{The SQL table name for this data source.}
+      \item{\code{replace}}{Whether to replace an existing table with this name.
+Default is \code{FALSE}.}
+      \item{\code{include_in_greeting}}{Whether to include this table in the greeting
+context. Default is \code{FALSE}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Invisibly returns \code{self} for chaining.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-QueryChat-add_tables"></a>}}
+\if{latex}{\out{\hypertarget{method-QueryChat-add_tables}{}}}
+\subsection{\code{QueryChat$add_tables()}}{
+  Add multiple tables from a DBI connection in a single call.
+
+Unlike calling \verb{$add_table()} repeatedly, this method builds the
+system prompt exactly once after all tables have been staged, avoiding
+N-1 spurious intermediate rebuilds.
+
+Replacing or removing an existing table after a session has started is
+an error; adding a new one warns.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{QueryChat$add_tables(
+  conn,
+  tables = NULL,
+  replace = FALSE,
+  include_in_greeting = FALSE
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{conn}}{A DBI connection. Only DBI connections are supported; pass
+individual data frames or other sources via \verb{$add_table()}.}
+      \item{\code{tables}}{Table names to register. When \code{NULL}, all tables returned
+by \code{DBI::dbListTables(conn)} are used.}
+      \item{\code{replace}}{Whether to replace existing tables with the same name.
+Default is \code{FALSE}.}
+      \item{\code{include_in_greeting}}{Whether to include added tables in the greeting
+context. \code{TRUE} includes all tables; \code{FALSE} (default) includes none;
+a character vector includes only those named tables (intersected with
+the tables being added). Any other type raises an error.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Invisibly returns \code{self} for chaining.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-QueryChat-remove_table"></a>}}
+\if{latex}{\out{\hypertarget{method-QueryChat-remove_table}{}}}
+\subsection{\code{QueryChat$remove_table()}}{
+  Remove a table from this QueryChat instance.
+
+Removing an existing table after a session has started is an error.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{QueryChat$remove_table(table_name)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{table_name}}{The name of the table to remove.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Invisibly returns \code{self} for chaining.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-QueryChat-table_names"></a>}}
+\if{latex}{\out{\hypertarget{method-QueryChat-table_names}{}}}
+\subsection{\code{QueryChat$table_names()}}{
+  Return the names of all registered tables.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{QueryChat$table_names()}
+    \if{html}{\out{</div>}}
   }
 }
 
@@ -222,9 +364,9 @@ data source.
     \if{html}{\out{<div class="r">}}
     \preformatted{QueryChat$client(
   tools = NA,
-  update_dashboard = function(query, title) {
+  update_dashboard = function(query, title, table) {
  },
-  reset_dashboard = function() {
+  reset_dashboard = function(table) {
  },
   visualize = function(data) {
  },
@@ -240,10 +382,10 @@ data source.
 and \code{"query"} includes the tool for executing SQL queries. By default,
 when \code{tools = NA}, the values provided at initialization are used.
 The legacy name \code{"update"} is still accepted as an alias for \code{"filter"}.}
-      \item{\code{update_dashboard}}{Optional function to call with the \code{query} and
-\code{title} generated by the LLM for the \code{update_dashboard} tool.}
+      \item{\code{update_dashboard}}{Optional function to call with the \code{query},
+\code{title}, and \code{table} generated by the LLM for the \code{update_dashboard} tool.}
       \item{\code{reset_dashboard}}{Optional function to call when the
-\code{reset_dashboard} tool is called.}
+\code{reset_dashboard} tool is called. Takes a \code{table} argument.}
       \item{\code{visualize}}{Optional function to call with a list containing
 \code{ggsql}, \code{title}, and \code{widget_id} when a visualization succeeds.}
       \item{\code{session}}{A Shiny session object. Required when \code{"visualize"} is
@@ -285,40 +427,26 @@ By default, only the \code{"query"} tool is included, regardless of the
 \if{latex}{\out{\hypertarget{method-QueryChat-app}{}}}
 \subsection{\code{QueryChat$app()}}{
   Create and run a Shiny gadget for chatting with data
-
-Runs a Shiny gadget (designed for interactive use) that provides a
-complete interface for chatting with your data using natural language. If
-you're looking to deploy this app or run it through some other means, see
-\verb{$app_obj()}.
-
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{library(querychat)
-
-qc <- QueryChat$new(mtcars)
-qc$app()
-}\if{html}{\out{</div>}}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{QueryChat$app(..., bookmark_store = "url")}
+    \preformatted{QueryChat$app(..., history = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{...}}{Arguments passed to \verb{$app_obj()}.}
-      \item{\code{bookmark_store}}{The bookmarking storage method. Passed to
-\code{\link[shiny:enableBookmarking]{shiny::enableBookmarking()}}. If \code{"url"} or \code{"server"}, the chat state
-(including current query) will be bookmarked. Default is \code{"url"}.}
+      \item{\code{history}}{Conversation history configuration for the generated app.
+Defaults to \code{shinychat::history_options(restore_mode = "bookmark")} when
+neither this nor \verb{$new()}'s \code{history} was set, since \verb{$app()}'s whole
+purpose is a single, shareable demo. When the resolved value has
+\code{restore_mode = "bookmark"}, the generated app automatically enables
+Shiny's own server-side bookmarking.}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
-    Invisibly returns a list of session-specific values:
-\itemize{
-\item \code{df}: The final filtered data frame
-\item \code{sql}: The final SQL query string
-\item \code{title}: The final title
-\item \code{client}: The session-specific chat client instance
-}
+    Invisibly returns a list of session-specific values.
   }
 }
 
@@ -327,33 +455,17 @@ qc$app()
 \if{latex}{\out{\hypertarget{method-QueryChat-app_obj}{}}}
 \subsection{\code{QueryChat$app_obj()}}{
   A streamlined Shiny app for chatting with data
-
-Creates a Shiny app designed for chatting with data, with:
-\itemize{
-\item A sidebar containing the chat interface
-\item A card displaying the current SQL query
-\item A card displaying the filtered data table
-\item A reset button to clear the query
-}
-
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{library(querychat)
-
-qc <- QueryChat$new(mtcars)
-app <- qc$app_obj()
-shiny::runApp(app)
-}\if{html}{\out{</div>}}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{QueryChat$app_obj(..., bookmark_store = "url")}
+    \preformatted{QueryChat$app_obj(..., history = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{...}}{Additional arguments (currently unused).}
-      \item{\code{bookmark_store}}{The bookmarking storage method. Passed to
-\code{\link[shiny:enableBookmarking]{shiny::enableBookmarking()}}. If \code{"url"} or \code{"server"}, the chat state
-(including current query) will be bookmarked. Default is \code{"url"}.}
+      \item{\code{history}}{Conversation history configuration for the generated app.
+See \verb{$app()}.}
     }
     \if{html}{\out{</div>}}
   }
@@ -367,18 +479,6 @@ shiny::runApp(app)
 \if{latex}{\out{\hypertarget{method-QueryChat-sidebar}{}}}
 \subsection{\code{QueryChat$sidebar()}}{
   Create a sidebar containing the querychat UI.
-
-This method generates a \code{\link[bslib:sidebar]{bslib::sidebar()}} component containing the chat
-interface, suitable for use with \code{\link[bslib:page_sidebar]{bslib::page_sidebar()}} or similar
-layouts.
-
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{qc <- QueryChat$new(mtcars)
-
-ui <- page_sidebar(
-  qc$sidebar(),
-  # Main content here
-)
-}\if{html}{\out{</div>}}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{QueryChat$sidebar(
@@ -398,10 +498,7 @@ ui <- page_sidebar(
       \item{\code{height}}{Height of the sidebar. Default is "100\%".}
       \item{\code{fillable}}{Whether the sidebar should be fillable. Default is
 \code{TRUE}.}
-      \item{\code{id}}{Optional ID for the QueryChat instance. If not provided, will
-use the ID provided at initialization. If using \verb{$sidebar()} in a Shiny
-module, you'll need to provide \code{id = ns("your_id")} where \code{ns} is the
-namespacing function from \code{\link[shiny:NS]{shiny::NS()}}.}
+      \item{\code{id}}{Optional ID for the QueryChat instance.}
     }
     \if{html}{\out{</div>}}
   }
@@ -415,16 +512,6 @@ namespacing function from \code{\link[shiny:NS]{shiny::NS()}}.}
 \if{latex}{\out{\hypertarget{method-QueryChat-ui}{}}}
 \subsection{\code{QueryChat$ui()}}{
   Create the UI for the querychat chat interface.
-
-This method generates the chat UI component. Typically you'll use
-\verb{$sidebar()} instead, which wraps this in a sidebar layout.
-
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{qc <- QueryChat$new(mtcars)
-
-ui <- fluidPage(
-  qc$ui()
-)
-}\if{html}{\out{</div>}}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{QueryChat$ui(..., id = NULL)}
@@ -434,10 +521,7 @@ ui <- fluidPage(
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{...}}{Additional arguments passed to \code{\link[shinychat:chat_ui]{shinychat::chat_ui()}}.}
-      \item{\code{id}}{Optional ID for the QueryChat instance. If not provided,
-will use the ID provided at initialization. If using \verb{$ui()} in a Shiny
-module, you'll need to provide \code{id = ns("your_id")} where \code{ns} is the
-namespacing function from \code{\link[shiny:NS]{shiny::NS()}}.}
+      \item{\code{id}}{Optional ID for the QueryChat instance.}
     }
     \if{html}{\out{</div>}}
   }
@@ -447,32 +531,49 @@ namespacing function from \code{\link[shiny:NS]{shiny::NS()}}.}
 }
 
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-QueryChat-page"></a>}}
+\if{latex}{\out{\hypertarget{method-QueryChat-page}{}}}
+\subsection{\code{QueryChat$page()}}{
+  Create a full-window page containing the querychat UI.
+
+This wraps \code{\link[shinychat:page_chat]{shinychat::page_chat()}}, making the chat the primary
+surface of the app, with optional navigation pages, sidebars, and a
+drawer. Use this instead of \verb{$sidebar()} or \verb{$ui()} when the chat
+should own the full browser window.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{QueryChat$page(title, ..., id = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{title}}{Page title displayed in the header. When it is a string
+and \code{window_title} is omitted, it is also used as the document title.}
+      \item{\code{...}}{Additional arguments passed to \code{\link[shinychat:page_chat]{shinychat::page_chat()}}.}
+      \item{\code{id}}{Optional ID for the QueryChat instance.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A fillable page UI component suitable for use as the app's UI.
+  }
+}
+
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-QueryChat-server"></a>}}
 \if{latex}{\out{\hypertarget{method-QueryChat-server}{}}}
 \subsection{\code{QueryChat$server()}}{
   Initialize the querychat server logic.
-
-This method must be called within a Shiny server function. It sets up the
-reactive logic for the chat interface and returns session-specific
-reactive values.
-
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{qc <- QueryChat$new(mtcars)
-
-server <- function(input, output, session) \{
-  qc_vals <- qc$server(enable_bookmarking = TRUE)
-
-  output$data <- renderDataTable(qc_vals$df())
-  output$query <- renderText(qc_vals$sql())
-  output$title <- renderText(qc_vals$title() \%||\% "No Query")
-\}
-}\if{html}{\out{</div>}}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{QueryChat$server(
   data_source = NULL,
   client = NULL,
-  enable_bookmarking = FALSE,
+  history = NULL,
+  enable_bookmarking = NULL,
   ...,
+  table_name = NULL,
   id = NULL,
   session = shiny::getDefaultReactiveDomain()
 )}
@@ -481,40 +582,35 @@ server <- function(input, output, session) \{
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{data_source}}{Optional data source to use. If provided, sets the
-data_source property before initializing server logic. This is useful
-for the deferred pattern where data_source is not known at
-initialization time (e.g., when the data source depends on session-
-specific authentication).}
-      \item{\code{client}}{Optional chat client override for this session. Can be an
-\link[ellmer:Chat]{ellmer::Chat} object or a string (e.g., \code{"openai/gpt-4o"}). If provided,
-overrides the client set at initialization for this session only —
-other sessions are unaffected. This is useful when the client must be
-created within a session scope (e.g., Posit Connect managed credentials).}
-      \item{\code{enable_bookmarking}}{Whether to enable bookmarking for the chat
-state. Default is \code{FALSE}. When enabled, the chat state (including
-current query, title, and chat history) will be saved and restored
-with Shiny bookmarks. This requires that the Shiny app has bookmarking
-enabled via \code{shiny::enableBookmarking()} or the \code{enableBookmarking}
-parameter of \code{shiny::shinyApp()}.}
+      \item{\code{data_source}}{Optional data source to register for this session
+only, for the deferred pattern where the source can't be created
+until the server function runs (for example a per-user database
+connection). The instance's own tables are not modified; a
+same-named instance table is shadowed for this session; any
+connection querychat created for it is cleaned up when the session
+ends.}
+      \item{\code{client}}{Optional chat client override for this session.}
+      \item{\code{history}}{Conversation history configuration for this call. Overrides
+the value set on \verb{$new()}. Resolves to \code{TRUE} when neither this nor the
+constructor's \code{history} was set.}
+      \item{\code{enable_bookmarking}}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{history = shinychat::history_options(restore_mode = "bookmark")} instead (set on
+\verb{$new()}, or passed here).}
       \item{\code{...}}{Ignored.}
-      \item{\code{id}}{Optional module ID for the QueryChat instance. If not provided,
-will use the ID provided at initialization. When used in Shiny modules,
-this \code{id} should match the \code{id} used in the corresponding UI function
-(i.e., \code{qc$ui(id = ns("your_id"))} pairs with \code{qc$server(id = "your_id")}).}
+      \item{\code{table_name}}{Table name to register \code{data_source} under. Only
+used when \code{data_source} is provided. Named-only (placed after \code{...})
+so it can't shift the meaning of existing positional calls.}
+      \item{\code{id}}{Optional module ID override.}
       \item{\code{session}}{The Shiny session object.}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
     A list containing session-specific reactive values and the chat
-client with the following elements:
-\itemize{
-\item \code{df}: Reactive expression returning the current filtered data frame
-\item \code{sql}: Reactive value for the current SQL query string
-\item \code{title}: Reactive value for the current title
-\item \code{client}: The session-specific chat client instance
-}
+client. For single-table usage, includes \code{df}, \code{sql}, \code{title} directly.
+For multi-table, use \code{qc_vals$table("name")} to get a \link{TableAccessor}
+with per-table reactive state. Also includes \code{table_names()} to list tables.
+\code{current_table()} returns the name of the most recently queried table,
+or \code{NULL} before any query.
   }
 }
 
@@ -523,22 +619,6 @@ client with the following elements:
 \if{latex}{\out{\hypertarget{method-QueryChat-generate_greeting}{}}}
 \subsection{\code{QueryChat$generate_greeting()}}{
   Generate a welcome greeting for the chat.
-
-By default, \code{QueryChat$new()} generates a greeting at the start of every
-new conversation, which is convenient for getting started and
-development, but also might add unnecessary latency and cost. Use this
-method to generate a greeting once and save it for reuse.
-
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{# Create QueryChat object
-qc <- QueryChat$new(mtcars)
-
-# Generate a greeting and save it
-greeting <- qc$generate_greeting()
-writeLines(greeting, "mtcars_greeting.md")
-
-# Later, use the saved greeting
-qc2 <- QueryChat$new(mtcars, greeting = "mtcars_greeting.md")
-}\if{html}{\out{</div>}}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{QueryChat$generate_greeting(echo = c("none", "output"))}
@@ -547,8 +627,7 @@ qc2 <- QueryChat$new(mtcars, greeting = "mtcars_greeting.md")
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{echo}}{Whether to print the greeting to the console. Options are
-\code{"none"} (default, no output) or \code{"output"} (print to console).}
+      \item{\code{echo}}{Whether to print the greeting to the console.}
     }
     \if{html}{\out{</div>}}
   }
@@ -561,21 +640,18 @@ qc2 <- QueryChat$new(mtcars, greeting = "mtcars_greeting.md")
 \if{html}{\out{<a id="method-QueryChat-cleanup"></a>}}
 \if{latex}{\out{\hypertarget{method-QueryChat-cleanup}{}}}
 \subsection{\code{QueryChat$cleanup()}}{
-  Clean up resources associated with the data source.
+  Clean up resources this object created.
 
-This method releases any resources (e.g., database connections)
-associated with the data source. Call this when you are done using the
-QueryChat object to avoid resource leaks.
-
-Note: If \code{auto_cleanup} was set to \code{TRUE} in the constructor, this will
-be called automatically when the Shiny app stops.
+Closes the query executors and data-source connections querychat opened
+(in-memory DuckDB), including those of table sets superseded by a late
+\verb{$add_table()}. Connections you passed in are never closed.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{QueryChat$cleanup()}
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
-    Invisibly returns \code{NULL}. Resources are cleaned up internally.
+    Invisibly returns \code{NULL}.
   }
 }
 

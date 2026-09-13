@@ -45,9 +45,19 @@ DataSource <- R6::R6Class(
     #' @param categorical_threshold Maximum number of unique values for a text
     #'   column to be considered categorical
     #' @return A string containing schema information formatted for LLM prompts
-    get_schema = function(categorical_threshold = 20) {
+    get_schema = function(categorical_threshold = 20, table_spec = NULL) {
       cli::cli_abort(
         "{.fn get_schema} must be implemented by subclass",
+        class = "not_implemented_error"
+      )
+    },
+
+    get_schema_result = function(
+      categorical_threshold = 20,
+      table_spec = NULL
+    ) {
+      cli::cli_abort(
+        "{.fn get_schema_result} must be implemented by subclass",
         class = "not_implemented_error"
       )
     },
@@ -91,7 +101,21 @@ DataSource <- R6::R6Class(
     },
 
     #' @description
-    #' Clean up resources (close connections, etc.)
+    #' Get a human-readable data description for the system prompt.
+    #'
+    #' Subclasses may override this to provide metadata-derived descriptions
+    #' (e.g., pin title/description). The default returns an empty string.
+    #'
+    #' @return A string, or empty string if no description is available.
+    get_data_description = function() {
+      ""
+    },
+
+    #' @description
+    #' Release resources this data source created. Only resources querychat
+    #' opened itself are closed (for example the in-memory DuckDB connection a
+    #' [DataFrameSource] creates). Connections passed in by the caller are
+    #' never closed; their lifecycle stays with the caller.
     #'
     #' @return NULL (invisibly)
     cleanup = function() {

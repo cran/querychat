@@ -396,6 +396,31 @@ avoiding the latency and cost of generating it for every user.</p>
 <span id="cb5-4"><a href="#cb5-4" tabindex="-1"></a>  <span class="at">greeting =</span> <span class="st">&quot;penguins_greeting.md&quot;</span></span>
 <span id="cb5-5"><a href="#cb5-5" tabindex="-1"></a>)</span></code></pre></div>
 </div>
+<div id="greetings-with-multiple-tables" class="section level2">
+<h2>Greetings with multiple tables</h2>
+<p>The generated greeting is <em>schema-aware</em>: querychat shares the
+schema of the relevant tables with the model so the opening message can
+describe the data it’s about to help you explore. Tables passed to
+<code>QueryChat$new()</code> are included in the greeting
+automatically.</p>
+<p>Tables added later with <code>$add_table()</code> or
+<code>$add_tables()</code> are <strong>not</strong> included by default
+— pass <code>include_in_greeting = TRUE</code> to opt them in:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a>qc <span class="ot">&lt;-</span> QueryChat<span class="sc">$</span><span class="fu">new</span>(orders, <span class="st">&quot;orders&quot;</span>)             <span class="co"># included automatically</span></span>
+<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a>qc<span class="sc">$</span><span class="fu">add_table</span>(customers, <span class="st">&quot;customers&quot;</span>)              <span class="co"># not included by default</span></span>
+<span id="cb6-3"><a href="#cb6-3" tabindex="-1"></a>qc<span class="sc">$</span><span class="fu">add_table</span>(products, <span class="st">&quot;products&quot;</span>, <span class="at">include_in_greeting =</span> <span class="cn">TRUE</span>)  <span class="co"># opted in</span></span>
+<span id="cb6-4"><a href="#cb6-4" tabindex="-1"></a></span>
+<span id="cb6-5"><a href="#cb6-5" tabindex="-1"></a>qc<span class="sc">$</span>greeter<span class="sc">$</span>tables</span>
+<span id="cb6-6"><a href="#cb6-6" tabindex="-1"></a><span class="co">#&gt; [1] &quot;orders&quot;   &quot;products&quot;</span></span></code></pre></div>
+<p>For <code>$add_tables()</code>, <code>include_in_greeting</code> can
+also be a character vector naming which of the added tables to
+include:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a>qc<span class="sc">$</span><span class="fu">add_tables</span>(con, <span class="at">include_in_greeting =</span> <span class="fu">c</span>(<span class="st">&quot;orders&quot;</span>, <span class="st">&quot;customers&quot;</span>))</span></code></pre></div>
+<p>You can also set the included tables directly, or swap in a custom
+greeting template, through <code>qc$greeter</code>:</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a>qc<span class="sc">$</span>greeter<span class="sc">$</span>tables <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;orders&quot;</span>, <span class="st">&quot;customers&quot;</span>)</span>
+<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a>qc<span class="sc">$</span>greeter<span class="sc">$</span>prompt <span class="ot">&lt;-</span> <span class="st">&quot;my-greeting-template.md&quot;</span></span></code></pre></div>
+</div>
 
 
 

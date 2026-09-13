@@ -26,8 +26,9 @@ dplyr::count(result, cyl, gear)
 # Or collect the entire data frame into local memory
 dplyr::collect(result)
 
-# Finally, clean up when done with the database (closes the DB connection)
+# cleanup() is a no-op: you own `con`, so disconnect it yourself when done
 mtcars_source$cleanup()
+DBI::dbDisconnect(con, shutdown = TRUE)
 \dontshow{\}) # examplesIf}
 }
 \section{Super classes}{
@@ -46,6 +47,7 @@ mtcars_source$cleanup()
     \item \href{#method-TblSqlSource-initialize}{\code{TblSqlSource$new()}}
     \item \href{#method-TblSqlSource-get_db_type}{\code{TblSqlSource$get_db_type()}}
     \item \href{#method-TblSqlSource-get_schema}{\code{TblSqlSource$get_schema()}}
+    \item \href{#method-TblSqlSource-get_schema_result}{\code{TblSqlSource$get_schema_result()}}
     \item \href{#method-TblSqlSource-execute_query}{\code{TblSqlSource$execute_query()}}
     \item \href{#method-TblSqlSource-test_query}{\code{TblSqlSource$test_query()}}
     \item \href{#method-TblSqlSource-prep_query}{\code{TblSqlSource$prep_query()}}
@@ -56,6 +58,7 @@ mtcars_source$cleanup()
 }
 \if{html}{\out{<details open><summary>Inherited methods</summary>
 <ul>
+  <li><span class="pkg-link" data-pkg="querychat" data-topic="DataSource" data-id="get_data_description"><a href='../../querychat/html/DataSource.html#method-DataSource-get_data_description'><code>DataSource$get_data_description()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="querychat" data-topic="DBISource" data-id="get_semantic_views_description"><a href='../../querychat/html/DBISource.html#method-DBISource-get_semantic_views_description'><code>DBISource$get_semantic_views_description()</code></a></span></li>
 </ul>
 </details>}}
@@ -105,7 +108,7 @@ string, or will be inferred from the \code{tbl} argument, if possible.}
   Get schema information about the table
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{TblSqlSource$get_schema(categorical_threshold = 20)}
+    \preformatted{TblSqlSource$get_schema(categorical_threshold = 20, table_spec = NULL)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
@@ -118,6 +121,17 @@ column to be considered categorical}
   }
   \subsection{Returns}{
     A string containing schema information formatted for LLM prompts
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-TblSqlSource-get_schema_result"></a>}}
+\if{latex}{\out{\hypertarget{method-TblSqlSource-get_schema_result}{}}}
+\subsection{\code{TblSqlSource$get_schema_result()}}{
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{TblSqlSource$get_schema_result(categorical_threshold = 20, table_spec = NULL)}
+    \if{html}{\out{</div>}}
   }
 }
 
@@ -208,14 +222,14 @@ all original table columns (default: \code{FALSE})}
 \if{html}{\out{<a id="method-TblSqlSource-cleanup"></a>}}
 \if{latex}{\out{\hypertarget{method-TblSqlSource-cleanup}{}}}
 \subsection{\code{TblSqlSource$cleanup()}}{
-  Clean up resources (close connections, etc.)
+  No-op: the connection behind the \code{tbl_sql} is owned by the caller.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{TblSqlSource$cleanup()}
     \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
-    NULL (invisibly)
+    \code{NULL} (invisibly)
   }
 }
 

@@ -373,14 +373,13 @@ object to the <code>client</code> parameter for more advanced use cases
 See the reference page for the relevant model provider (e.g., <a href="https://ellmer.tidyverse.org/reference/chat_anthropic.html"><code>chat_anthropic()</code></a>)
 to learn more on how to set up credentials.</p>
 <div class="alert alert-info">
-<p><strong>GitHub model marketplace</strong></p>
-<p>If you are already setup with GitHub credentials, <a href="https://github.com/marketplace/models">GitHub model
-marketplace</a> provides a free and easy way to get started. See <a href="https://ellmer.tidyverse.org/reference/chat_github.html">here</a>
-for more details on how to get setup.</p>
+<p><strong>Free trial options</strong></p>
+<p>If you don’t want to spend any money to get started, <a href="https://ellmer.tidyverse.org/reference/chat_posit.html"><code>chat_posit()</code></a>
+provides free trial access to a curated set of models through the <a href="https://posit.ai">Posit AI</a> gateway.</p>
 <div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a><span class="fu">library</span>(ellmer)</span>
 <span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a></span>
-<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a><span class="co"># Just works if GITHUB_TOKEN is set in your environment</span></span>
-<span id="cb5-4"><a href="#cb5-4" tabindex="-1"></a>client <span class="ot">&lt;-</span> <span class="fu">chat_github</span>(<span class="at">model =</span> <span class="st">&quot;gpt-4.1&quot;</span>)</span></code></pre></div>
+<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a><span class="co"># Prompts you to log in via OAuth the first time; tokens are then cached</span></span>
+<span id="cb5-4"><a href="#cb5-4" tabindex="-1"></a>client <span class="ot">&lt;-</span> <span class="fu">chat_posit</span>()</span></code></pre></div>
 </div>
 <p>In general, most providers will prefer credentials stored as
 environment variables. Common practice is to use an

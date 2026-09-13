@@ -26,8 +26,8 @@ knitr::opts_chunk$set(
 ## -----------------------------------------------------------------------------
 # library(ellmer)
 # 
-# # Just works if GITHUB_TOKEN is set in your environment
-# client <- chat_github(model = "gpt-4.1")
+# # Prompts you to log in via OAuth the first time; tokens are then cached
+# client <- chat_posit()
 
 ## -----------------------------------------------------------------------------
 # usethis::edit_r_environ()
