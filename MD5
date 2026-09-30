@@ -1,7 +1,7 @@
-bec61b5d81f9dea4b97ccbfe45ddc47b *DESCRIPTION
+5a0cf3775820207c97dfab014f2936e8 *DESCRIPTION
 13bf5f79fffe60b14ffa6f0d00e5ea49 *LICENSE
 2c282a559c71da62db965ea2aeeb9a85 *NAMESPACE
-42162edd44d4b81f94569c973347c63a *NEWS.md
+0156c657e3f1995debf40aa4d20bdb6d *NEWS.md
 e83264b62b7f090ba3f800b411ff2ef2 *R/DBISource.R
 b1c4fbc6cb2b0b2931e99272e96a9f10 *R/DataDict.R
 8bda0675afe679fe25fc3e7bb5705be4 *R/DataFrameSource.R
@@ -31,7 +31,7 @@ d8cd345187e9b2def1461d1e99132a8b *R/handoff_orchestrator.R
 238d215b0f2ac0c313109ee1c28154a9 *R/handoff_view.R
 c9f0f46847bb062472c67e9176d79f4a *R/import-standalone-obj-type.R
 f0289ac3a8cc612523ebf40c6bb9e5c7 *R/import-standalone-types-check.R
-f8c71d5fa8b1a7f28f81342ab229c9c5 *R/querychat-package.R
+ced76bdd98a87bb23234623870fbe123 *R/querychat-package.R
 02a3a3e17505f39d7e80da847f3caabb *R/querychat_module.R
 ae17951f40f3ce16a18bcc8ae93cc98d *R/querychat_tools.R
 5cf520512ff7f0ee1990a5acd1d8e726 *R/querychat_viz.R
@@ -41,7 +41,7 @@ ef692a065526a120b5d004dfafeb3c63 *R/utils-duckdb.R
 f332cf85a9d503f2c37cf670ec78e782 *R/utils-ellmer.R
 fd3cc2d75ec70d25691dd0e17309c048 *R/utils-html.R
 d6a7a262f6796db30987ca3b082e7c56 *README.md
-a04266201f082a5df4ed7435de76f0e2 *build/vignette.rds
+fa97e85f077dbe3e6c005ce1361e1e0e *build/vignette.rds
 5515bd7532c6d4325221ce025d4a49ee *inst/doc/build.R
 854c4d1b4b81a9e758dce73497499e50 *inst/doc/build.Rmd
 56ea8ea00dda1e256e80a20621bec9e5 *inst/doc/build.html
@@ -144,14 +144,14 @@ a8b196ae21f666f00c1c6efeea77b757 *tests/testthat/_snaps/handoff_ui.md
 a31e78bfa26ffa6b4d70c6c86a71fb94 *tests/testthat/_snaps/handoff_validation.md
 703cbeae0bb99c55b7df5cb9b7944dd0 *tests/testthat/_snaps/querychat_tools.md
 fd2af0d9444cf6c9bb3de13fea34d965 *tests/testthat/apps/basic/app.R
-b8036ee34045fb6ffd336823be65ea6f *tests/testthat/helper-fixtures.R
+6a5fe9bbfa48986b747566b586a7abf6 *tests/testthat/helper-fixtures.R
 1539310590c9cca8a7d306f8572c290f *tests/testthat/test-DBISource.R
 9094194238c2b93935a1e0f7c3dd14d1 *tests/testthat/test-DataDict.R
 a035e33a7aa2174a4af918311fc0fbfd *tests/testthat/test-DataFrameSource.R
 511e33be16d75aefb3c13750e52132ea *tests/testthat/test-DataSource.R
 766424003537eef892e4673223f67027 *tests/testthat/test-PinSource.R
-6ae1cc780b43068cd4193bc8a24ed033 *tests/testthat/test-QueryChat.R
-5f8d215feffd549908c8669e702c03b7 *tests/testthat/test-QueryChatSystemPrompt.R
+bf3bdf0fee936951f8202ad2ab0f9b92 *tests/testthat/test-QueryChat.R
+533935ba3efa62fbd55e30484b262efe *tests/testthat/test-QueryChatSystemPrompt.R
 86860818dfcb219f764ad1e3742416d6 *tests/testthat/test-QueryExecutor.R
 278350e25ce1ef144357cdd85d973757 *tests/testthat/test-SnowflakeSource.R
 8eb70c9efdb4da7bf4b689ca695736c3 *tests/testthat/test-TableSet.R
